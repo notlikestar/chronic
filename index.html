@@ -8,12 +8,14 @@
   html,body{margin:0;padding:0;background:#000;overflow:hidden;touch-action:none}
   canvas{display:block;background:#000}
   #score{position:absolute;top:20px;left:20px;color:#0ff;font:32px monospace}
+  #debug{position:absolute;bottom:10px;left:10px;color:#888;font:12px/1.3 monospace}
 </style>
 </head>
 <body>
 
 <canvas id="game"></canvas>
 <div id="score">Score: 0</div>
+<div id="debug"></div>
 
 <script>
 // ============================================================
@@ -26,6 +28,7 @@ canvas.width = W;
 canvas.height = H;
 
 let ground = H - 120;
+const debug = (msg)=>{ const el=document.getElementById('debug'); if(el) el.textContent = msg; };
 
 // ============================================================
 // STARFIELD
@@ -58,29 +61,29 @@ function drawStars(){
 initStars();
 
 // ============================================================
-// ✅ CUBE IMAGE LOADER (correct folder + fallback)
-// Folder layout per your screenshot:
-//   chron/
-//     index.html
-//     assets/
-//       crate.png
+// ✅ CUBE IMAGE LOADER (correct folder + robust fallback)
+// Your layout (from screenshot):
+//   chron/index.html
+//   chron/assets/crate.png  ← the cube PNG
 // ============================================================
 const CUBE_ASSET_CANDIDATES = [
-  "./assets/crate.png",   // exact path that matches your repo
-  "./assets/Crate.png",
+  "./assets/crate.png",     // exact correct path
+  "assets/crate.png",       // (sometimes base tag/hosting quirks)
+  "./assets/Crate.png",     // case variants as backup
   "./assets/crate.PNG"
 ];
 
 let cubeImg = null;
 let cubeImgLoaded = false;
 
-function loadCubeImage(paths) {
+(function loadCubeImage(paths){
   const img = new Image();
   let i = 0;
 
-  function tryNext() {
-    if (i >= paths.length) {
-      console.warn("No cube image found — using fallback drawn cube");
+  function tryNext(){
+    if(i >= paths.length){
+      console.warn("⚠️ No cube image found — using fallback drawn cube");
+      debug("Cube image: fallback (no image found)");
       cubeImgLoaded = false;
       return;
     }
@@ -88,18 +91,19 @@ function loadCubeImage(paths) {
     img.onload = () => {
       cubeImg = img;
       cubeImgLoaded = true;
-      console.log("Loaded cube image:", src);
+      console.log("✅ Loaded cube image:", src);
+      debug("Cube image: " + src);
     };
     img.onerror = () => {
       console.warn("Failed to load:", src);
       tryNext();
     };
-    img.src = src;
+    // Important: set handlers before src
+    img.src = src + '?v=' + Date.now(); // cache-bust to avoid stale 404s
   }
 
   tryNext();
-}
-loadCubeImage(CUBE_ASSET_CANDIDATES);
+})(CUBE_ASSET_CANDIDATES);
 
 // ============================================================
 // PLAYER
@@ -131,7 +135,6 @@ function jump(){
   if(cube.jumping) return;
   cube.dy = cube.jumpForce;
   cube.jumping=true;
-
   let f = calcAirFrames();
   cube.rotationSpeed = 90/f;
   cube.targetRotation = cube.rotation + 90;
@@ -182,24 +185,17 @@ addEventListener("touchmove", e=>{
 addEventListener("touchend",()=>{if(!moved)jump()});
 
 // ============================================================
-// OBSTACLES
+// OBSTACLES + GAME LOGIC (unchanged)
 // ============================================================
 let obstacles=[];
-
-// Spacing constants
 const GAP_SPIKE=520;
 const GAP_SPECIAL=420;
 const GAP_BACK=260;
-
 const GAP_DOUBLE=330;
 const PIT_MIN=180,PIT_MAX=230;
-
 const WALL_W=20,WALL_H=120;
-
-// ALWAYS spawn off-screen
 const SPAWN_MARGIN=200;
 
-// GROUP HELPERS
 function groupWidth(o){
   if(o.type==="spike") return 60;
   if(o.type==="double") return 60+GAP_DOUBLE;
@@ -222,7 +218,6 @@ function nextX(type){
   return desired;
 }
 
-// SPAWN
 function pushSpike(x){ obstacles.push({type:"spike",x,y:ground,passed:false}); }
 function pushDouble(x){ obstacles.push({type:"double",x,y:ground,passed:false}); }
 function pushTriple(x){ obstacles.push({type:"triple",x,y:ground,passed:false}); }
@@ -240,7 +235,6 @@ function pushWall(x){
   });
 }
 
-// PATTERN
 function spawnPattern(){
   let r=Math.random();
   if(r<0.15){ pushWall(nextX("wall")); return; }
@@ -252,7 +246,6 @@ function spawnPattern(){
   pushDouble(nextX("double"));
 }
 
-// DRAW OBSTACLES
 function drawSpike(o){
   ctx.fillStyle="#f00";
   ctx.beginPath();
@@ -280,7 +273,6 @@ function drawWall(o){
   ctx.fillRect(o.x,o.y,o.w,o.h);
 }
 
-// SHATTER EFFECT
 let shards=[];
 function shatter(x,y){
   for(let i=0;i<30;i++){
@@ -305,19 +297,15 @@ function drawShards(){
   shards=shards.filter(s=>s.a>0);
 }
 
-// COLLISION
 function cubeHitsSpike(c,o){
   let ax=o.x, ay=o.y;
   let bx=o.x+30, by=o.y-60;
   let cx=o.x+60, cy=o.y;
-
   let pts=[
     [c.x,c.y],[c.x+c.size,c.y],
     [c.x,c.y+c.size],[c.x+c.size,c.y+c.size]
   ];
-
   const A=Math.abs((bx-ax)*(cy-ay)-(cx-ax)*(by-ay));
-
   for(let p of pts){
     let px=p[0], py=p[1];
     let A1=Math.abs((ax-px)*(by-py)-(bx-px)*(ay-py));
@@ -339,7 +327,6 @@ function cubeHitsWall(c,o){
   );
 }
 
-// GAME LOOP
 let gameSpeed=10;
 let score=0;
 let frame=0;
@@ -432,12 +419,9 @@ function reset(){
 // MAIN LOOP
 function loop(){
   ctx.clearRect(0,0,W,H);
-
   drawStars();
-
   ctx.fillStyle="#111";
   ctx.fillRect(0,ground,W,300);
-
   obstacles.forEach(o=>{
     if(o.type==="spike") drawSpike(o);
     else if(o.type==="double") drawDouble(o);
@@ -445,11 +429,8 @@ function loop(){
     else if(o.type==="pit") drawPit(o);
     else if(o.type==="wall") drawWall(o);
   });
-
   drawShards();
-
   if(!gameOver) drawCube();
-
   if(!gameOver){
     frame++;
     if(frame % 75 === 0) spawnPattern();
@@ -457,7 +438,6 @@ function loop(){
     updateObstacles();
     checkCollision();
   }
-
   requestAnimationFrame(loop);
 }
 loop();
